@@ -1,6 +1,6 @@
 # Appels IA SYNIAL
 
-GPT-Live-1.1 incarne les trois personnages au téléphone. Twilio compose le numéro après réception de `session.started`, puis transporte l’audio avec Media Streams. L’interface, `/api/prepare_call` et le relais Quest suivent leurs parcours existants. L’appel préparé par SYNIAL fournit le jeton attendu par le flux Twilio. Le point d’entrée historique `/twilio/voice` répond 404.
+GPT-Live-1.1 incarne les quatre personnages au téléphone. Twilio compose le numéro après réception de `session.started`, puis transporte l’audio avec Media Streams. L’interface, `/api/prepare_call` et le relais Quest suivent leurs parcours existants. L’appel préparé par SYNIAL fournit le jeton attendu par le flux Twilio. Le webhook signé `/twilio/voice` route les appels entrants vers les lignes dédiées.
 
 ## Configuration du service vocal
 
@@ -10,8 +10,9 @@ GPT-Live-1.1 incarne les trois personnages au téléphone. Twilio compose le num
 | `OPENAI_API_KEY` | Clé de projet OpenAI avec accès à GPT-Live. |
 | `OPENAI_PHONE_MODEL` | `gpt-live-1.1`. Une valeur explicite dans l’environnement du service remplace ce choix. |
 | `OPENAI_PHONE_VOICE_JOURNALISTE` | `brise`. |
-| `OPENAI_PHONE_VOICE_PREFET` | `sillage`. |
+| `OPENAI_PHONE_VOICE_PREFET` | `sillage`, chef du BPDC. |
 | `OPENAI_PHONE_VOICE_COLONEL_POMPIERS` | `sillage`. |
+| `OPENAI_PHONE_VOICE_GENDARMERIE` | `sillage`, capitaine OPJ. |
 | `OPENAI_PHONE_CODEC` | `pcmu` par défaut. Transmet les octets G.711 μ-law 8 kHz dans les deux sens. Pour revenir au PCM 24 kHz côté OpenAI, définir `pcm` et redémarrer le service. |
 | `OPENAI_PHONE_PLAYBACK_LEAD_MS` | `60`, borné entre 20 et 200 ms. C’est l’avance de lecture visée côté Twilio. |
 | `ENABLE_TRANSCRIPTIONS` | `true`. Avec `false`, le service désactive la collecte, la transcription et le résumé des nouveaux appels. |
@@ -24,11 +25,11 @@ GPT-Live-1.1 incarne les trois personnages au téléphone. Twilio compose le num
 
 Conserver les réglages Twilio, `VOICE_ADMIN_API_KEY`, `PUBLIC_BASE_URL`, `MAIN_APP_BASE_URL` et `INTERNAL_APP_TOKEN`. `/health` indique le modèle et le codec configurés. Le service vocal utilise un worker ASGI, car les appels préchauffés sont conservés dans sa mémoire.
 
-Le catalogue GPT-Live propose `brise` comme voix française féminine et `sillage` comme voix française masculine. SYNIAL utilise Brise pour la journaliste et Sillage pour le préfet et le colonel. Pour donner au colonel une autre voix française, `OPENAI_PHONE_VOICE_COLONEL_POMPIERS` accepte l’identifiant `voice_…` d’une voix personnalisée autorisée dans le projet. [Catalogue GPT-Live](https://developers.openai.com/api/docs/guides/live-conversations) · [Voix personnalisées](https://developers.openai.com/api/docs/guides/custom-voices)
+Le catalogue GPT-Live propose `brise` comme voix française féminine et `sillage` comme voix française masculine. SYNIAL utilise Brise pour la journaliste et Sillage pour le chef du BPDC, le colonel et le capitaine. Pour donner au colonel une autre voix française, `OPENAI_PHONE_VOICE_COLONEL_POMPIERS` accepte l’identifiant `voice_…` d’une voix personnalisée autorisée dans le projet. [Catalogue GPT-Live](https://developers.openai.com/api/docs/guides/live-conversations) · [Voix personnalisées](https://developers.openai.com/api/docs/guides/custom-voices)
 
 ## Pendant et après l’appel
 
-Le personnage dispose d’une direction vocale propre, du dernier événement publié, du dossier et d’une sélection de tours joués, dont les appels précédents. Les marqueurs Twilio suivent la lecture. GPT-Live gère les chevauchements et les interruptions à partir du flux continu. Le serveur ne vide pas l’audio Twilio à la détection d’un bruit ou d’un acquiescement. [Protocole GPT-Live](https://developers.openai.com/api/docs/guides/voice-websockets) · [Messages Twilio](https://www.twilio.com/docs/voice/media-streams/websocket-messages)
+Le personnage dispose d’une direction vocale propre, d’un contexte de départ, des informations qui lui sont communiquées et des extraits attribués de ses échanges. Les marqueurs Twilio suivent la lecture. GPT-Live gère les chevauchements et les interruptions à partir du flux continu. Le serveur ne vide pas l’audio Twilio à la détection d’un bruit ou d’un acquiescement. [Protocole GPT-Live](https://developers.openai.com/api/docs/guides/voice-websockets) · [Messages Twilio](https://www.twilio.com/docs/voice/media-streams/websocket-messages)
 
 Au raccrochage, la ligne est libérée et la finalisation GPT-Live continue en arrière-plan. Les pistes de secours utilisent les horodatages entrants Twilio et une estimation de la lecture sortante appuyée par les marques confirmées. Lorsque la transcription Live manque ou présente un signe d’incomplétude, Gemini traite les deux pistes séparément et les tours sont remis sur la même chronologie. Le service conserve ensuite la transcription et produit un seul résumé structuré. [Gemini 3.8 Flash](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash) · [Audio Gemini](https://ai.google.dev/gemini-api/docs/audio) · [Régions Vertex](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/3-8-flash)
 
@@ -44,21 +45,22 @@ Le relais lit les paquets GPT-Live sans attendre leur lecture par Twilio. Il con
 
 Les tests locaux simulent OpenAI, Gemini et Twilio. Ils vérifient la chaîne logicielle. La qualité sonore, l’expressivité en français, le comportement réel des interruptions et les droits de projet se vérifient sur un appel autorisé.
 
-## Trois lignes de simulation
+## Lignes de simulation
 
-Renseigner trois numéros E.164 distincts sur le **service voix** :
+Chaque ligne utilise un numéro E.164 distinct sur le **service voix**.
 
 | Variable | Affectation proposée |
 |---|---|
 | `TWILIO_NUMBER_JOURNALISTE` | Sarah Lenoir, `+33939249787` |
-| `TWILIO_NUMBER_PREFET` | Jean-Marc Delaunay, `+33939240993` |
+| `TWILIO_NUMBER_PREFET` | Préfecture · Jean-Marc Delaunay, chef du BPDC. Conserver le numéro actuel. |
 | `TWILIO_NUMBER_COLONEL_POMPIERS` | Thierry Vasseur, `+33939240158` |
+| `TWILIO_NUMBER_GENDARMERIE` | Capitaine Paul Procédure, OPJ. Ajouter le nouveau numéro compatible Voice et SMS. |
 
-Les trois valeurs restent à renseigner dans l’environnement. Historiquement, `TWILIO_FROM_NUMBER` servait à tous les personnages. Le code n’essaie pas de déduire un rôle à partir de cette variable. La correspondance déclarée ci-dessus devient la référence des appels et SMS dans les deux sens.
+Après ajout du numéro de gendarmerie et redémarrage du service voix, ouvrir **Appels & SMS → Réglages → Vérifier les capacités Twilio** pour ajouter la ligne à une partie déjà configurée. La partie, ses participants et ses échanges sont conservés.
 
 - Dans Twilio, pour chaque numéro, définir **A call comes in** sur `POST https://<service-voix>/twilio/voice` et **A message comes in** sur `POST https://<service-voix>/twilio/sms`. Garder la réception d’appels activée. Définir `PUBLIC_BASE_URL` sur l’URL externe HTTPS exacte de ce service, sans chemin. Le service valide les signatures HTTP et celles du WebSocket quand les lignes dédiées sont actives.
 - L’appel entrant est enregistré avant le décroché. La salutation est demandée à GPT-Live en parallèle de l’ouverture du flux Twilio. `TWILIO_INBOUND_RING_MIN` et `TWILIO_INBOUND_RING_MAX` valent 0 par défaut. Ces réglages et la révision déployée sur Render sont visibles sur `/health`. Les logs `inbound ready` détaillent la préparation. `phone ended` distingue le premier audio du modèle du premier audio envoyé à Twilio et indique les intervalles estimés sur la transcription et sur les pistes audio, même si la transcription Live est incomplète. Ces mesures restent approximatives sur un appel bruyant.
-- Les appels gérés transmettent un briefing court en français avec les décisions et faits récents du journal et des extraits attribués. La mémoire et les transcriptions complètes restent consultables dans SYNIAL.
+- Les appels gérés transmettent un briefing court en français avec les faits publics, les informations explicitement transmises au personnage et des extraits attribués de ses échanges. La mémoire et les transcriptions complètes restent consultables dans SYNIAL.
 - Les appels et SMS utilisent le compte dont `TWILIO_ACCOUNT_SID` et `TWILIO_AUTH_TOKEN` sont configurés. Les routes internes échangent les clés distinctes `VOICE_ADMIN_API_KEY` / `VOICE_SERVICE_API_KEY` et `INTERNAL_APP_TOKEN` / `INTERNAL_VOICE_TOKEN`. Garder `ENABLE_TRANSCRIPTIONS=true`, le répertoire après appel sur un volume persistant et **un seul worker Uvicorn** pour les connexions Live préchauffées.
 - `GET /api/lines/capabilities`, authentifié par `X-API-Key`, interroge Twilio en lecture seule et rapporte la présence et les indicateurs Voice/SMS de chaque ligne. Ce contrôle n’émet aucune communication. Puis, sur un téléphone de test autorisé, vérifier pour chacune : appel entrant, appel sortant avec bon numéro affiché, SMS entrant et SMS sortant avec réponse dans le même fil. Comparer le résultat côté téléphone avec les statuts Twilio. Ne pas activer les initiatives pendant ce contrôle.
 - Le bloc `+3393924` figure parmi les [numéros de plateforme SMS et voix de Twilio](https://www.twilio.com/en-us/guidelines/fr/regulatory). L’indicateur de capacité indique le provisionnement déclaré, dont la validation sur un vrai réseau reste nécessaire. Les statuts d’envoi arrivent sur `/twilio/sms/status`, signé par Twilio et configuré lors de l’envoi.

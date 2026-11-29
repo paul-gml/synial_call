@@ -138,9 +138,11 @@ def test_call_objectives_use_the_same_summary_request(managed):
         "turns": [{"role": "user", "text": "Pouvez-vous confirmer la situation ?"},
                   {"role": "assistant", "text": "Un véhicule est confirmé. Aucun autre ne peut être engagé."}],
         "run_id": "run-test" if managed else "",
+        "ai_role": "gendarmerie",
     }
     summary = postcall.summarize(provider, "mock-model", payload)
     assert len(calls) == 1
     assert "objective_assessment" in calls[0]["config"].response_json_schema["required"]
     assert "ne prouve pas l'arrivée du renfort" in calls[0]["config"].system_instruction
+    assert "une pièce préservée ou remise" in calls[0]["config"].system_instruction
     assert summary["objective_assessment"] == objectives

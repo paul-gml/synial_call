@@ -236,7 +236,7 @@ def normalize_ai_role(s: str) -> str:
     s = (s or "").strip().lower()
     s = s.replace(" ", "_")
     s = s.replace("é", "e").replace("è", "e").replace("ê", "e").replace("à", "a").replace("ç", "c")
-    return s or "journaliste"
+    return {"prefecture": "prefet", "bpdc": "prefet"}.get(s, s or "journaliste")
 
 
 @dataclass
@@ -1212,7 +1212,8 @@ async def api_prepare_call(request: Request):
             raise HTTPException(status_code=400, detail="Interlocuteur inconnu.")
         ai_role = "journaliste"
     lines = actor_lines()
-    from_number = lines.get(ai_role) if lines or body.get("run_id") else TWILIO_FROM_NUMBER
+    from_number = (lines.get(ai_role) if lines or body.get("run_id") or ai_role == "gendarmerie"
+                   else TWILIO_FROM_NUMBER)
     if not from_number:
         raise HTTPException(status_code=503, detail="Ce personnage n’a pas de ligne Twilio.")
 

@@ -219,6 +219,15 @@ def unavailable_summary(reason):
     }
 
 
+OBJECTIVE_ROLE_CUES = {
+    "journaliste": "Distingue l'information obtenue, l'autorisation de citer et une publication effective.",
+    "prefet": "Distingue la remontée prise en charge par le BPDC, l'arbitrage du préfet et sa mise en œuvre.",
+    "colonel_pompiers": "Distingue une consigne, un appui demandé et les moyens réellement engagés.",
+    "gendarmerie": "Distingue un signalement recueilli, un témoignage direct, une pièce préservée ou remise "
+                    "et une conclusion judiciaire. N'infère ni audition, ni ouverture d'enquête, ni responsabilité.",
+}
+
+
 def summarize(client, model, payload):
     if not payload["turns"]:
         return unavailable_summary("Aucun échange audible dans l’appel.")
@@ -229,6 +238,7 @@ def summarize(client, model, payload):
     if managed:
         properties["memory"] = {"type": "array", "items": MEMORY_ITEM}
     schema = {"type": "object", "properties": properties, "required": list(properties)}
+    role_cue = OBJECTIVE_ROLE_CUES.get(payload.get("ai_role"), "")
     response = client.models.generate_content(
         model=model,
         contents=json.dumps(payload, ensure_ascii=False),
@@ -256,6 +266,7 @@ def summarize(client, model, payload):
                 "Si le schéma prévoit memory, sélectionne au plus huit éléments utiles à un prochain échange. "
                 "Le champ turn est l'indice (à partir de zéro) du tour ayant réellement prononcé cet élément. "
                 "Une divergence est possible et doit rester attribuée."
+                f" {role_cue}"
             ),
             response_mime_type="application/json",
             response_json_schema=schema,

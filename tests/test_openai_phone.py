@@ -73,14 +73,15 @@ def voice_settings(monkeypatch, tmp_path):
     return service
 
 
-def test_signed_inbound_registers_dialled_role_before_connecting_without_added_ring(voice_settings, monkeypatch):
+@pytest.mark.parametrize(("role", "name"), [("prefet", "Jean-Marc Delaunay"), ("gendarmerie", "Paul Procédure")])
+def test_signed_inbound_registers_dialled_role_before_connecting_without_added_ring(voice_settings, monkeypatch, role, name):
     from twilio.request_validator import RequestValidator
 
     service = voice_settings
     upstream = FakeLiveSocket()
     number = "+33939240123"
     sid = "CA" + "1" * 32
-    monkeypatch.setattr(service, "TWILIO_ACTOR_NUMBERS", {"prefet": number})
+    monkeypatch.setattr(service, "TWILIO_ACTOR_NUMBERS", {role: number})
     monkeypatch.setattr(live.websockets, "connect", lambda *_args, **_kwargs: upstream)
     requests = []
 
@@ -90,7 +91,7 @@ def test_signed_inbound_registers_dialled_role_before_connecting_without_added_r
             return {"ok": True}
         return {"run_id": "run", "player_id": "player", "number_session": 2, "player_name": "Sophie",
                 "to": payload["from"], "briefing": {"points_importants_de_ce_fil": [
-                    {"auteur": "Sophie", "destinataire": "Le préfet", "extrait_original": "Engagement SMS à 15 heures."},
+                    {"auteur": "Sophie", "destinataire": name, "extrait_original": "Engagement SMS à 15 heures."},
                 ]}}
 
     monkeypatch.setattr(service, "frontend_request", resolve)
@@ -105,11 +106,11 @@ def test_signed_inbound_registers_dialled_role_before_connecting_without_added_r
         root = ElementTree.fromstring(response.text)
         assert root[0].tag == "Connect"
         assert root.find("Pause") is None
-        assert requests[0][0] == "resolve" and requests[0][1]["actor"] == "prefet"
+        assert requests[0][0] == "resolve" and requests[0][1]["actor"] == role
         assert requests[1][0] == "call_started" and requests[1][1]["direction"] == "in"
         config = upstream.sent[0]["session"]
         assert config["model"] == "gpt-live-1.1"
-        assert "Jean-Marc Delaunay" in config["instructions"]
+        assert name in config["instructions"]
         assert "Engagement SMS à 15 heures." in config["input"][0]["content"][0]["text"]
         assert "Allô" in config["input"][1]["content"][0]["text"]
         assert [event["type"] for event in upstream.sent] == [
@@ -127,24 +128,66 @@ def test_signed_inbound_registers_dialled_role_before_connecting_without_added_r
     assert len(openings) == 1 and "Allô" in openings[0]["content"]
 
 
-def test_sms_uses_own_number_and_checks_single_use_dispatch_before_provider(voice_settings, monkeypatch):
+@pytest.mark.parametrize("role", ["colonel_pompiers", "gendarmerie"])
+def test_sms_uses_own_number_and_checks_single_use_dispatch_before_provider(voice_settings, monkeypatch, role):
     service = voice_settings
     number = "+33939240123"
     posted = []
-    monkeypatch.setattr(service, "TWILIO_ACTOR_NUMBERS", {"colonel_pompiers": number})
+    monkeypatch.setattr(service, "TWILIO_ACTOR_NUMBERS", {role: number})
     monkeypatch.setattr(service, "frontend_request", lambda action, payload: (
         {"ok": True} if not posted and action == "authorize_sms" and payload["from"] == number else None
     ))
     monkeypatch.setattr(service, "_twilio_client", lambda: SimpleNamespace(messages=SimpleNamespace(
         create=lambda **kwargs: posted.append(kwargs) or SimpleNamespace(sid="SM" + "3" * 32, status="queued")
     )))
-    data = {"actor": "colonel_pompiers", "to": "+33655550101", "body": "Confirmez l’accès nord.",
+    data = {"actor": role, "to": "+33655550101", "body": "Confirmez l’accès nord.",
             "job_id": "4" * 32}
     with TestClient(service.app) as client:
         headers = {"X-API-Key": "test-admin"}
         assert client.post("/api/send_sms", json=data, headers=headers).status_code == 200
         assert client.post("/api/send_sms", json=data, headers=headers).status_code == 409
     assert len(posted) == 1 and posted[0]["from_"] == number
+
+
+def test_signed_inbound_sms_routes_to_gendarmerie(voice_settings, monkeypatch):
+    from twilio.request_validator import RequestValidator
+
+    service = voice_settings
+    number = "+33939240123"
+    monkeypatch.setattr(service, "TWILIO_ACTOR_NUMBERS", {"gendarmerie": number})
+    requests = []
+    monkeypatch.setattr(service, "frontend_request", lambda action, payload: requests.append((action, payload)))
+    data = {"AccountSid": "test", "To": number, "From": "+33655550101",
+            "MessageSid": "SM" + "3" * 32, "Body": "Je peux confirmer l'heure."}
+    signature = RequestValidator("test").compute_signature("https://voice.invalid/twilio/sms", data)
+    with TestClient(service.app) as client:
+        assert client.post("/twilio/sms", data=data).status_code == 403
+        assert client.post("/twilio/sms", data=data, headers={"X-Twilio-Signature": signature}).status_code == 200
+    assert requests == [("inbound_sms", {
+        "actor": "gendarmerie", "from": data["From"], "to": number,
+        "provider_id": data["MessageSid"], "body": data["Body"],
+    })]
+
+
+def test_outbound_gendarmerie_uses_its_dedicated_number(voice_settings, monkeypatch):
+    service = voice_settings
+    upstream = FakeLiveSocket()
+    number = "+33939240123"
+    monkeypatch.setattr(service, "TWILIO_ACTOR_NUMBERS", {"gendarmerie": number})
+    monkeypatch.setattr(live.websockets, "connect", lambda *_args, **_kwargs: upstream)
+    sent = []
+    monkeypatch.setattr(service, "_twilio_client", lambda: SimpleNamespace(calls=SimpleNamespace(
+        create=lambda **kwargs: sent.append(kwargs) or SimpleNamespace(sid="CA" + "1" * 32)
+    )))
+    with TestClient(service.app) as client:
+        result = client.post("/api/prepare_call", headers={"X-API-Key": "test-admin"}, json={
+            "to": "+33655550101", "ai_role": "gendarmerie", "run_id": "run",
+            "briefing": {"motif": "Vérifier l'heure de constat"},
+        })
+        assert result.status_code == 200
+        assert sent[0]["from_"] == number
+        assert "Paul Procédure" in upstream.sent[0]["session"]["instructions"]
+        assert service.PREPARED[result.json()["call_id"]].ai_role == "gendarmerie"
 
 
 def test_unknown_caller_is_rejected_before_opening_live(voice_settings, monkeypatch):
@@ -167,7 +210,7 @@ def test_unknown_caller_is_rejected_before_opening_live(voice_settings, monkeypa
         assert ElementTree.fromstring(response.text)[0].tag == "Reject"
 
 
-def test_managed_outbound_context_keeps_all_decisions_and_events_in_order():
+def test_live_briefing_releases_public_posts_and_owned_memory():
     long_text = "Détail ancien de l'exercice. " * 100
     previous_sms = {"auteur": "Marc", "destinataire": "Sarah Lenoir", "propos": "Le portail nord était fermé."}
     data = {
@@ -178,7 +221,7 @@ def test_managed_outbound_context_keeps_all_decisions_and_events_in_order():
         "journal_de_la_cellule": [
             {"type": "décision annoncée", "texte": f"Décision {index:02d} : {long_text}fin {index:02d}."}
             for index in range(10)
-        ] + [{"type": "événement publié", "texte": "Le portail a été ouvert à 14 h 15."},
+        ] + [{"type": "publication publique simulée", "texte": "Le portail a été ouvert à 14 h 15."},
              {"type": "décision annoncée", "texte": "La cellule décide d'envoyer les gendarmes."}],
         "échanges_avec_les_autres_joueurs": [{"extraits": [previous_sms], "scenario_time": "14 h"}] * 20,
         "notes_animation": "Informations futures confidentielles.",
@@ -186,18 +229,14 @@ def test_managed_outbound_context_keeps_all_decisions_and_events_in_order():
     config = live.phone_session("journaliste", "admin", "Direction", "Dossier hors partie", briefing=data)
     context = config["input"][0]["content"][0]["text"]
     assert "Sarah Lenoir" in config["instructions"]
-    assert "ton intérêt s'entend dès la première question" in config["instructions"]
-    assert "Garde le même timbre" in config["instructions"]
-    assert "accélère la relance" in config["instructions"]
-    assert "d'envoyer les gendarmes" in context and "exécution à confirmer" in context
+    assert "Garde le timbre naturel" in config["instructions"]
     assert "Le portail a été ouvert à 14 h 15." in context
     assert "14 h · Marc → Sarah Lenoir : Le portail nord était fermé." in context
-    assert not any(value in context for value in ("Dossier hors partie", "Informations futures confidentielles"))
-    ordered = [f"fin {index:02d}." for index in range(10)] + ["Le portail a été ouvert", "d'envoyer les gendarmes"]
-    assert [context.index(part) for part in ordered] == sorted(context.index(part) for part in ordered)
+    assert not any(value in context for value in (
+        "Dossier hors partie", "Informations futures confidentielles", "d'envoyer les gendarmes", "fin 00.",
+    ))
     inbound = live.phone_session("journaliste", "inbound", "Direction", "", briefing=data)
-    assert "ton intérêt s'entend dès la première question" not in inbound["instructions"]
-    assert "Garde le même timbre" in inbound["instructions"]
+    assert "curiosité perceptible" in inbound["instructions"]
 
 
 def test_call_audio_measures_reply_gap_without_transcripts_and_ignores_unplayed_audio():
@@ -395,7 +434,7 @@ def test_voice_override_supports_named_and_custom_voice(monkeypatch):
 
 
 def test_default_phone_voices_use_the_french_catalogue(monkeypatch):
-    for role, voice in (("journaliste", "brise"), ("prefet", "sillage"), ("colonel_pompiers", "sillage")):
+    for role, voice in (("journaliste", "brise"), ("prefet", "sillage"), ("colonel_pompiers", "sillage"), ("gendarmerie", "sillage")):
         monkeypatch.delenv(f"OPENAI_PHONE_VOICE_{role.upper()}", raising=False)
         config = live.phone_session(role, "inbound", "", "", briefing={})
         assert config["audio"]["output"]["voice"] == voice
@@ -403,9 +442,10 @@ def test_default_phone_voices_use_the_french_catalogue(monkeypatch):
 
 
 @pytest.mark.parametrize(('role', 'player_cue', 'admin_cue', 'delivery_cue'), [
-    ('journaliste', 'curiosité perceptible', "le fait ou l'écart précis qui te fait appeler", "accélère la relance"),
-    ('prefet', 'autorité calme', "le risque ou l'arbitrage dès l'ouverture", "ralentis sur la priorité"),
-    ('colonel_pompiers', 'voix directe et attentive', "Tu appelles parce qu'un renseignement", "coupe net par un refus bref"),
+    ('journaliste', 'curiosité perceptible', "le fait ou l'écart précis qui te fait appeler", "une relance plus rapide"),
+    ('prefet', 'Identifie-toi comme chef du BPDC', "point de vigilance qui motive l'appel", "La préoccupation s'entend"),
+    ('colonel_pompiers', 'prochaine action utile à la manœuvre', "Tu appelles parce qu'un renseignement", "Coupe net"),
+    ('gendarmerie', 'premier fait observable', "quelle pièce motive le contact", "Après une contradiction"),
 ])
 def test_call_origin_selects_one_role_opening_without_losing_scenario(role, player_cue, admin_cue, delivery_cue):
     dossier = 'Situation : accident sur la RD 973.'
@@ -535,10 +575,13 @@ def test_approved_opening_reaches_live_with_only_the_published_journal():
 def test_journalist_delivery_varies_with_what_the_player_reports():
     for origin in ("admin", "inbound"):
         instructions = live.phone_session("journaliste", origin, "", "", briefing={})["instructions"]
-        assert "si la curiosité prend le dessus" in instructions
-        assert "Si un fait grave te préoccupe" in instructions
-        assert "Si l'on te rapporte une épreuve personnelle" in instructions
-        assert "Face à une esquive répétée" in instructions
-        assert "Un seul changement perceptible suffit" in instructions
-    prefect = live.phone_session("prefet", "inbound", "", "", briefing={})["instructions"]
-    assert "si la curiosité prend le dessus" not in prefect
+        assert "La surprise suspend" in instructions
+        assert "Une esquive répétée" in instructions
+        assert "laisse un silence devant un témoignage éprouvant" in instructions
+        assert "Une réponse franche te rend immédiatement plus ouverte" in instructions
+    bpdc = live.phone_session("prefet", "inbound", "", "", briefing={})["instructions"]
+    assert "Le préfet décide" in bpdc and "un PCO peut relayer" in bpdc
+    gendarmerie = live.phone_session("gendarmerie", "inbound", "", "", briefing={})["instructions"]
+    assert "sous la direction du procureur" in gendarmerie
+    assert "Ne présume ni infraction" in gendarmerie
+    assert "secret de l'enquête" in gendarmerie
