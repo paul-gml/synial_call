@@ -210,7 +210,7 @@ def test_unknown_caller_is_rejected_before_opening_live(voice_settings, monkeypa
         assert ElementTree.fromstring(response.text)[0].tag == "Reject"
 
 
-def test_live_briefing_releases_public_posts_and_owned_memory():
+def test_live_briefing_releases_played_events_and_owned_memory():
     long_text = "Détail ancien de l'exercice. " * 100
     previous_sms = {"auteur": "Marc", "destinataire": "Sarah Lenoir", "propos": "Le portail nord était fermé."}
     data = {
@@ -219,9 +219,11 @@ def test_live_briefing_releases_public_posts_and_owned_memory():
         "interlocuteur": {"nom": "Sophie", "fonction": "Direction"},
         "motif": "Confirmer l'accès au site",
         "journal_de_la_cellule": [
-            {"type": "décision annoncée", "texte": f"Décision {index:02d} : {long_text}fin {index:02d}."}
+            {"type": "brouillon de réponse", "texte": f"Décision {index:02d} : {long_text}fin {index:02d}."}
             for index in range(10)
-        ] + [{"type": "publication publique simulée", "texte": "Le portail a été ouvert à 14 h 15."},
+        ] + [{"type": "événement publié", "texte": "Les équipes quittent la rue nord."},
+             {"type": "publication publique simulée", "texte": "Le portail a été ouvert à 14 h 15."},
+             {"type": "décision publiée", "texte": "La cellule prévoit un nouveau point à 16 h."},
              {"type": "décision annoncée", "texte": "La cellule décide d'envoyer les gendarmes."}],
         "échanges_avec_les_autres_joueurs": [{"extraits": [previous_sms], "scenario_time": "14 h"}] * 20,
         "notes_animation": "Informations futures confidentielles.",
@@ -231,9 +233,12 @@ def test_live_briefing_releases_public_posts_and_owned_memory():
     assert "Sarah Lenoir" in config["instructions"]
     assert "Garde le timbre naturel" in config["instructions"]
     assert "Le portail a été ouvert à 14 h 15." in context
+    assert "Les équipes quittent la rue nord." in context
+    assert "La cellule prévoit un nouveau point à 16 h." in context
+    assert "d'envoyer les gendarmes" in context and "exécution à confirmer" in context
     assert "14 h · Marc → Sarah Lenoir : Le portail nord était fermé." in context
     assert not any(value in context for value in (
-        "Dossier hors partie", "Informations futures confidentielles", "d'envoyer les gendarmes", "fin 00.",
+        "Dossier hors partie", "Informations futures confidentielles", "fin 00.",
     ))
     inbound = live.phone_session("journaliste", "inbound", "Direction", "", briefing=data)
     assert "curiosité perceptible" in inbound["instructions"]

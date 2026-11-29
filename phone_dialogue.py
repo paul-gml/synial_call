@@ -174,11 +174,13 @@ def format_managed_briefing(briefing):
         _excerpt(briefing.get("contexte_initial_connu"), 650),
         _excerpt(briefing.get("informations_communicables_de_ce_personnage"), 550),
     ))
-    public_types = {"publication publique simulée", "témoignages recueillis"}
-    section("Éléments publics de l’exercice", (
-        " · ".join(filter(None, (_excerpt(row.get("heure_fictive"), 55), _excerpt(row.get("source"), 80),
-                                  _excerpt(row.get("texte"), 500))))
-        for row in _records(briefing.get("journal_de_la_cellule")) if row.get("type") in public_types
+    released_types = {
+        "événement publié", "décision annoncée", "décision publiée", "publication publique simulée", "témoignages recueillis",
+    }
+    section("Journal joué et décisions annoncées (exécution à confirmer)", (
+        " · ".join(filter(None, (_excerpt(row.get("heure_fictive") or row.get("heure"), 55), _excerpt(row.get("type"), 45),
+                                  _excerpt(row.get("source"), 80), _excerpt(row.get("texte"), 500))))
+        for row in _records(briefing.get("journal_de_la_cellule")) if row.get("type") in released_types
     ))
     section("Informations transmises au personnage", (
         " · ".join(filter(None, (_excerpt(row.get("heure"), 55), _excerpt(row.get("source"), 55),
