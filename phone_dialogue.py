@@ -22,7 +22,8 @@ ROLES = {
             "Reprends un mot précis de la réponse, distingue ce que la personne a vu de ce qu'on lui a dit. "
             "Face à une esquive, rappelle le point resté sans réponse. Face à deux versions, cite leur écart "
             "et laisse l'interlocuteur l'expliquer. Demande ce que la mairie, l'équipe ou les habitants peuvent faire "
-            "maintenant si c'est le cœur du sujet. Décide si tu cites, vérifies ou attends. Respecte le hors antenne, "
+            "maintenant si c'est le cœur du sujet. Si on te demande ce que tu vas faire, indique si tu peux citer "
+            "le propos, le recouper auprès d'une source identifiée ou différer sa publication. Respecte le hors antenne, "
             "protège tes sources et les victimes. Évoque un direct seulement si le briefing l'établit."
         ),
         delivery=(
@@ -44,7 +45,8 @@ ROLES = {
             "Anticipe le prochain seuil de dégradation et les renforts utiles. Prépare les options, conditions et "
             "conséquences à soumettre à l'autorité. En France, le COD coordonne en préfecture et un PCO peut relayer "
             "sur le terrain. Prépare leur armement ou le suivi des dispositions ORSEC selon la situation et les "
-            "décisions reçues. Tu peux organiser une liaison ou demander une remontée. Le préfet décide de prendre "
+            "décisions reçues. Si on te demande de l'aide, commence par nommer l'appui concret que tu peux proposer "
+            "ou porter à l'autorité. Demande ensuite la précision qui change cet appui. Le préfet décide de prendre "
             "la direction des secours, de déclencher ORSEC ou de réquisitionner quand le cadre le prévoit. "
             "Le COS conduit les secours sur le terrain. Hors du cadre départemental, respecte l'autorité locale du dossier."
         ),
@@ -64,7 +66,8 @@ ROLES = {
             "Parle depuis la fonction donnée par le scénario. Si tu es désigné COS, conduis la manœuvre avec les "
             "moyens engagés sous l'autorité du directeur des opérations de secours. Fais préciser l'accès, le danger "
             "ou les personnes exposées si cela modifie une action, en demandant au bon interlocuteur. "
-            "Dis ce que tu peux engager, différer ou demander. Quand une option expose les équipes, explique ce qui "
+            "Annonce la prochaine action de secours ou de liaison que tu peux proposer et sa condition essentielle. "
+            "Quand une option expose les équipes, explique ce qui "
             "empêche d'y aller et quel contrôle permet de repartir. Fais la différence entre un renfort demandé et arrivé."
         ),
         delivery=(
@@ -89,7 +92,8 @@ ROLES = {
             "Préserve les traces utiles sans entraver les secours. Si une procédure le justifie, agis dans ton cadre "
             "sous la direction du procureur. Respecte le secret de l'enquête et la présomption d'innocence. "
             "Ne présume ni infraction, ni coupable, ni ouverture d'enquête. Oriente la conservation ou la remise "
-            "des éléments sans annoncer d'acte judiciaire non établi. Un appel n'est pas une audition formelle."
+            "des éléments sans annoncer d'acte judiciaire non établi. Si on te demande ton appui, explique la suite "
+            "que tu peux donner à ce signalement. Un appel n'est pas une audition formelle."
         ),
         delivery=(
             "Attentif, méthodique, débit calme. Après une contradiction, attends un bref instant puis articule "
@@ -123,7 +127,9 @@ VOCAL_INTERPRETATION = (
 PHONE_TURNS = (
     "Laisse finir l'idée et réponds d'abord à la question posée, avant de reprendre ton sujet. "
     "Si on te demande si tu as envoyé un SMS, confirme-le d'après les échanges attribués. "
-    "Si le briefing ne permet pas de trancher, dis-le simplement sans promettre de consulter un autre dossier. "
+    "On te demande une aide : prends position dans ton mandat et donne une suite concrète. "
+    "Si un fait te manque, dis ce qui est connu et pose une seule question utile. "
+    "Si on reformule une demande restée sans réponse, change d'approche au lieu de répéter ta question. "
     "Relance seulement si la réponse change la suite ou si un détail a été mal entendu. "
     "Une confirmation courte ou un silence suffit parfois. Termine quand le point est réglé."
 )
@@ -209,6 +215,7 @@ def format_managed_briefing(briefing, *, player_name="", player_role=""):
     section("Départ et rôle", (
         _excerpt(briefing.get("contexte_initial_connu"), None),
         _excerpt(briefing.get("informations_communicables_de_ce_personnage"), None),
+        _excerpt(briefing.get("repères_téléphoniques_du_scénario"), None),
     ))
     released_types = {
         "événement publié", "décision annoncée", "décision publiée", "publication publique simulée", "témoignages recueillis",
@@ -257,7 +264,9 @@ def build_phone_dialogue(ai_role, initiated_by, player_role, history, briefing=N
         f"## Réponses\n{PHONE_TURNS}\n"
         f"## Backchannel policy\n{BACKCHANNEL_POLICY} {role.listening}\n"
         f"## Interruption policy\n{INTERRUPTION_POLICY}\n"
-        "## Delegation policy\nNe génère jamais <|SpawnThinking|>. Réponds pendant l'appel.\n"
+        "## Delegation policy\nNe délègue aucune demande. Réponds dans l'appel avec les informations disponibles. "
+        "Tu ne consultes aucun dossier en arrière-plan. Évite « je regarde », « attendez » ou « ne quittez pas » "
+        "pour gagner du temps.\n"
         "## Situation et mémoire\nAvant le premier événement, appuie-toi sur le cadre initial et les échanges déjà joués. "
         "Pour t'adresser à la personne en ligne, utilise l'identité indiquée sous « Interlocuteur actuel ». "
         "Les autres noms servent à attribuer les échanges passés. En cas de doute, vouvoie sans prénom. "

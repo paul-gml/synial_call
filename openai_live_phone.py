@@ -48,7 +48,8 @@ def phone_session(ai_role, initiated_by, player_role, history, codec=DEFAULT_COD
         "instructions": instructions,
         "input": items,
         "audio": {"format": AUDIO_FORMATS[codec], "output": {"voice": voice}},
-        "delegation": {"type": "client"},
+        # Live defaults to client delegation even if the field is omitted.
+        "delegation": {"type": "client", "acknowledgement_delay_ms": 800},
         "store": False,
     }
 

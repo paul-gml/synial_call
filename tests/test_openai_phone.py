@@ -110,6 +110,7 @@ def test_signed_inbound_registers_dialled_role_before_connecting_without_added_r
         assert requests[1][0] == "call_started" and requests[1][1]["direction"] == "in"
         config = upstream.sent[0]["session"]
         assert config["model"] == "gpt-live-1.1"
+        assert config["delegation"] == {"type": "client", "acknowledgement_delay_ms": 800}
         assert name in config["instructions"]
         assert "Engagement SMS à 15 heures." in config["input"][0]["content"][0]["text"]
         assert "Allô" in config["input"][1]["content"][0]["text"]
@@ -126,6 +127,24 @@ def test_signed_inbound_registers_dialled_role_before_connecting_without_added_r
     assert [name for name, _ in requests] == ["resolve", "call_started"]
     openings = [event for event in upstream.sent if event["type"] == "session.commentary.append"]
     assert len(openings) == 1 and "Allô" in openings[0]["content"]
+
+
+def test_unexpected_delegation_falls_back_to_spoken_reply(voice_settings):
+    async def verify():
+        upstream = FakeLiveSocket()
+        await upstream.put("session.delegation.created", delegation={"target": "client", "id": "test-delegation"})
+        await upstream.put("session.closed")
+        ctx = voice_settings.StreamContext("stream", "call")
+        closed = await voice_settings.openai_phone_receiver_loop(
+            upstream, None, asyncio.Queue(), [], asyncio.Event(), ctx,
+        )
+        assert closed and ctx.delegations == 1
+        reply, = upstream.sent
+        assert reply["type"] == "session.commentary.append"
+        assert reply["delegation_id"] == "test-delegation"
+        assert "dernière question" in reply["content"] and "Ne fais pas patienter" in reply["content"]
+
+    asyncio.run(verify())
 
 
 @pytest.mark.parametrize("role", ["colonel_pompiers", "gendarmerie"])
@@ -216,6 +235,7 @@ def test_live_briefing_releases_played_events_and_owned_memory():
     data = {
         "contexte_initial_connu": "Une alerte est reçue. " + long_text,
         "informations_communicables_de_ce_personnage": long_text,
+        "repères_téléphoniques_du_scénario": "La continuité des guichets est pilotée par la mairie.",
         "interlocuteur": {"prénom": "Paul", "nom": "Paul Martin", "nom_de_famille": "Martin",
                           "fonction": "Direction"},
         "motif": "Confirmer l'accès au site",
@@ -249,6 +269,8 @@ def test_live_briefing_releases_played_events_and_owned_memory():
     context = config["input"][0]["content"][0]["text"]
     assert "Sarah Lenoir" in config["instructions"]
     assert "Garde le timbre naturel" in config["instructions"]
+    assert "Ne délègue aucune demande" in config["instructions"]
+    assert "La continuité des guichets est pilotée par la mairie." in context
     assert "Le portail a été ouvert à 14 h 15." in context
     assert "Les équipes quittent la rue nord." in context
     assert "La cellule prévoit un nouveau point à 16 h." in context

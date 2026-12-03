@@ -526,10 +526,11 @@ async def openai_phone_receiver_loop(session, converter, queue, deltas, stopping
                 event_id = uuid.uuid4().hex
                 ctx.optional_events.add(event_id)
                 await asyncio.wait_for(openai_live_phone.send(
-                    session, "session.thinking.append", event_id=event_id,
+                    session, "session.commentary.append", event_id=event_id,
                     delegation_id=delegation["id"],
-                    content="Le dossier est déjà en mémoire. Réponds maintenant avec le premier fait utile "
-                            "ou la question précise qui permettra d’avancer.",
+                    content="Réponds à voix haute à la dernière question d'après cet appel. "
+                            "Dis ce que tu peux prendre en charge dans ton rôle et, s'il manque un fait décisif, lequel. "
+                            "Ne fais pas patienter l'interlocuteur.",
                 ), timeout=3)
     return False
 
