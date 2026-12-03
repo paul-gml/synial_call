@@ -1060,6 +1060,7 @@ async def prepare_live_call(body, ai_role, initiated_by):
         ai_role, "callback" if briefing and initiated_by == "player" else initiated_by,
         str(body.get("player_role") or ""), str(body.get("history_text") or ""), OPENAI_PHONE_CODEC,
         briefing=briefing, history_is_released=body.get("history_is_released") is True,
+        player_name=str(body.get("player_name") or ""),
     )
     cm = openai_live_phone.connect(OPENAI_API_KEY, config)
     upstream = await cm.__aenter__()

@@ -212,11 +212,12 @@ def test_unknown_caller_is_rejected_before_opening_live(voice_settings, monkeypa
 
 def test_live_briefing_releases_played_events_and_owned_memory():
     long_text = "Détail ancien de l'exercice. " * 100
-    previous_sms = {"auteur": "Marc", "destinataire": "Sarah Lenoir", "propos": "Le portail nord était fermé."}
+    sms = "Le portail nord était fermé. " * 16 + "Rappel demandé ce soir."
     data = {
         "contexte_initial_connu": "Une alerte est reçue. " + long_text,
         "informations_communicables_de_ce_personnage": long_text,
-        "interlocuteur": {"nom": "Sophie", "fonction": "Direction"},
+        "interlocuteur": {"prénom": "Paul", "nom": "Paul Martin", "nom_de_famille": "Martin",
+                          "fonction": "Direction"},
         "motif": "Confirmer l'accès au site",
         "journal_de_la_cellule": [
             {"type": "brouillon de réponse", "texte": f"Décision {index:02d} : {long_text}fin {index:02d}."}
@@ -224,8 +225,24 @@ def test_live_briefing_releases_played_events_and_owned_memory():
         ] + [{"type": "événement publié", "texte": "Les équipes quittent la rue nord."},
              {"type": "publication publique simulée", "texte": "Le portail a été ouvert à 14 h 15."},
              {"type": "décision publiée", "texte": "La cellule prévoit un nouveau point à 16 h."},
-             {"type": "décision annoncée", "texte": "La cellule décide d'envoyer les gendarmes."}],
-        "échanges_avec_les_autres_joueurs": [{"extraits": [previous_sms], "scenario_time": "14 h"}] * 20,
+             {"type": "décision annoncée", "texte": "La cellule décide d'envoyer les gendarmes."},
+             {"type": "événement publié", "texte": long_text + "Fin du communiqué joué."}],
+        "échanges_avec_ce_joueur": [
+            {"ordre": 1, "horodatage": 10, "channel": "sms", "direction": "out", "joueur": "Paul Martin",
+             "personnage": "Sarah Lenoir", "scenario_time": "13 h", "extraits": [
+                 {"auteur": "Sarah Lenoir", "destinataire": "Paul Martin", "propos": sms},
+             ]},
+            {"ordre": 3, "horodatage": 30, "channel": "voice", "direction": "out", "joueur": "Paul Martin",
+             "personnage": "Sarah Lenoir", "scenario_time": "15 h", "résumé attribué": {
+                 "key_points": "Paul a corrigé une heure après le SMS.",
+             }},
+        ],
+        "échanges_avec_les_autres_joueurs": [
+            {"ordre": 2, "horodatage": 20, "channel": "voice", "direction": "in", "joueur": "Pierre",
+             "personnage": "Sarah Lenoir", "scenario_time": "14 h", "extraits": [
+                 {"auteur": "Pierre", "destinataire": "Sarah Lenoir", "propos": "Je peux fournir un témoignage."},
+             ]},
+        ],
         "notes_animation": "Informations futures confidentielles.",
     }
     config = live.phone_session("journaliste", "admin", "Direction", "Dossier hors partie", briefing=data)
@@ -236,12 +253,21 @@ def test_live_briefing_releases_played_events_and_owned_memory():
     assert "Les équipes quittent la rue nord." in context
     assert "La cellule prévoit un nouveau point à 16 h." in context
     assert "d'envoyer les gendarmes" in context and "exécution à confirmer" in context
-    assert "14 h · Marc → Sarah Lenoir : Le portail nord était fermé." in context
+    identity, history = context.split("Historique des SMS et appels de ce personnage")
+    assert "Prénom : Paul" in identity and "Nom : Martin" in identity and "Fonction : Direction" in identity
+    assert "Pierre" not in identity
+    assert "utilise l'identité indiquée sous « Interlocuteur actuel »" in config["instructions"]
+    assert "réponds d'abord à la question posée" in config["instructions"]
+    assert "Fin du communiqué joué." in context
+    assert sms in history
+    assert history.index("13 h · SMS · Sarah Lenoir → Paul Martin") < history.index("14 h · Appel · Pierre → Sarah Lenoir")
+    assert history.index("Je peux fournir un témoignage.") < history.index("Paul a corrigé une heure après le SMS.")
     assert not any(value in context for value in (
         "Dossier hors partie", "Informations futures confidentielles", "fin 00.",
     ))
     inbound = live.phone_session("journaliste", "inbound", "Direction", "", briefing=data)
     assert "curiosité perceptible" in inbound["instructions"]
+    assert inbound["input"][0] == config["input"][0]
 
 
 def test_call_audio_measures_reply_gap_without_transcripts_and_ignores_unplayed_audio():

@@ -107,7 +107,7 @@ ROLES = {
 GREETING = (
     "C'est toi qui appelles. Dès le décroché, prends l'initiative. Un simple allô suffit pour te présenter, "
     "dire ce qui motive ton appel maintenant et poser une question précise. Si le joueur commence déjà à expliquer quelque chose, "
-    "laisse-le finir et relie ta réponse au motif de ton appel. "
+    "laisse-le finir et réponds à ce qu'il vient de dire avant de reprendre le motif de ton appel. "
     "Appuie-toi sur un fait que ton personnage peut connaître. Au début du scénario, pars de la situation de départ."
 )
 
@@ -116,13 +116,15 @@ INBOUND_GREETING = (
 )
 CALLBACK_GREETING = "Tu rappelles à sa demande. Présente-toi puis laisse la personne exposer son sujet."
 VOCAL_INTERPRETATION = (
-    "Parle en français de conversation. Varie le débit et l'intonation autour du mot qui compte. "
-    "Un bref silence, une reprise ou une hésitation occasionnelle peuvent faire entendre la réflexion. "
+    "Parle en français de conversation. Laisse les réponses faire évoluer ton ton : une inquiétude resserre la voix, "
+    "une confirmation rassurante la détend. Varie la hauteur, l'intensité ou le débit selon ce qui te touche. "
     "Garde le timbre naturel, sans effet systématique. Prononce uniquement les répliques."
 )
 PHONE_TURNS = (
-    "Laisse finir l'idée. Réagis d'abord au fait nouveau, prends position dans ton mandat et dis la suite utile. "
-    "Pose une question si sa réponse change cette suite. Si nécessaire, vérifie le seul détail mal entendu. "
+    "Laisse finir l'idée et réponds d'abord à la question posée, avant de reprendre ton sujet. "
+    "Si on te demande si tu as envoyé un SMS, confirme-le d'après les échanges attribués. "
+    "Si le briefing ne permet pas de trancher, dis-le simplement sans promettre de consulter un autre dossier. "
+    "Relance seulement si la réponse change la suite ou si un détail a été mal entendu. "
     "Une confirmation courte ou un silence suffit parfois. Termine quand le point est réglé."
 )
 BACKCHANNEL_POLICY = (
@@ -138,7 +140,7 @@ INTERRUPTION_POLICY = (
 
 def _excerpt(value, limit):
     text = " ".join(value.split()) if isinstance(value, str) else ""
-    return text if len(text) <= limit else text[:limit - 1].rstrip() + "…"
+    return text if limit is None or len(text) <= limit else text[:limit - 1].rstrip() + "…"
 
 
 def _records(value):
@@ -149,68 +151,97 @@ def _attributed(value, text, limit):
     excerpt = _excerpt(value.get(text), limit)
     if not excerpt:
         return ""
-    sender = _excerpt(value.get("auteur"), 48) or "Auteur non précisé"
-    recipient = _excerpt(value.get("destinataire"), 48)
+    sender = _excerpt(value.get("auteur"), None) or "Auteur non précisé"
+    recipient = _excerpt(value.get("destinataire"), None)
     return f"{sender} → {recipient} : {excerpt}" if recipient else f"{sender} : {excerpt}"
 
 
-def format_managed_briefing(briefing):
-    """Keep the played crisis journal complete and limit excerpts of private exchanges."""
+def _channel_label(channel):
+    return {"sms": "SMS", "voice": "Appel"}.get(channel, "Échange")
+
+
+def _format_exchange(exchange, current):
+    channel = _channel_label(exchange.get("channel"))
+    when = _excerpt(exchange.get("scenario_time") or exchange.get("heure"), None)
+    player = _excerpt(exchange.get("joueur"), None)
+    character = _excerpt(exchange.get("personnage"), None)
+    sender, recipient = (player, character) if exchange.get("direction") == "in" else (character, player)
+    pair = f"{sender} → {recipient}" if sender and recipient else ""
+    who = "interlocuteur actuel" if current else "autre participant"
+    function = _excerpt(exchange.get("fonction"), None)
+    status = "compte rendu partiel" if exchange.get("status") == "partial" else ""
+    header = " · ".join(filter(None, (when, channel, pair, who, function, status)))
+    extracts = [
+        _attributed(row, "propos", None) for row in _records(exchange.get("extraits"))
+    ]
+    summary = exchange.get("résumé attribué")
+    if isinstance(summary, dict) and summary:
+        details = " ".join(_excerpt(value, None) for value in summary.values())
+        extracts.insert(0, f"Synthèse de cet appel : {details}")
+    return "\n  ".join((header, *(item for item in extracts if item)))
+
+
+def format_managed_briefing(briefing, *, player_name="", player_role=""):
+    """Keep complete played entries and a chronological, attributed exchange history."""
     lines = ["Repères de simulation. Les propos ci-dessous sont rapportés."]
 
     def section(title, items):
-        present = list(dict.fromkeys(item for item in items if item))
+        present = [item for item in items if item]
         if present:
             lines.extend(["", title, *(f"- {item}" for item in present)])
 
     player = briefing.get("interlocuteur")
     player = player if isinstance(player, dict) else {}
+    first = _excerpt(player.get("prénom"), None)
+    last = _excerpt(player.get("nom_de_famille", player.get("nom")), None)
+    recorded_name = _excerpt(player_name or player.get("nom"), None)
+    role = _excerpt(player.get("fonction") or player_role, None)
+    section("Interlocuteur actuel", (
+        f"Prénom : {first}" if first else "",
+        f"Nom : {last}" if first and last else "",
+        f"Nom fourni : {recorded_name}" if not first and recorded_name else "",
+        f"Fonction : {role}" if role else "",
+    ))
     section("Pour cet appel", (
         _excerpt(briefing.get("heure_fictive"), 90),
-        ", ".join(filter(None, (_excerpt(player.get("nom"), 85), _excerpt(player.get("fonction"), 110)))),
         _excerpt(briefing.get("motif"), 300),
     ))
     section("Départ et rôle", (
-        _excerpt(briefing.get("contexte_initial_connu"), 650),
-        _excerpt(briefing.get("informations_communicables_de_ce_personnage"), 550),
+        _excerpt(briefing.get("contexte_initial_connu"), None),
+        _excerpt(briefing.get("informations_communicables_de_ce_personnage"), None),
     ))
     released_types = {
         "événement publié", "décision annoncée", "décision publiée", "publication publique simulée", "témoignages recueillis",
     }
     section("Journal joué et décisions annoncées (exécution à confirmer)", (
         " · ".join(filter(None, (_excerpt(row.get("heure_fictive") or row.get("heure"), 55), _excerpt(row.get("type"), 45),
-                                  _excerpt(row.get("source"), 80), _excerpt(row.get("texte"), 500))))
+                                  _excerpt(row.get("source"), 80), _excerpt(row.get("texte"), None))))
         for row in _records(briefing.get("journal_de_la_cellule")) if row.get("type") in released_types
     ))
     section("Informations transmises au personnage", (
         " · ".join(filter(None, (_excerpt(row.get("heure"), 55), _excerpt(row.get("source"), 55),
-                                  _excerpt(row.get("propos"), 240))))
+                                  _excerpt(row.get("propos"), None))))
         for row in reversed(_records(briefing.get("informations_transmises_au_personnage"))[:8])
     ))
 
-    for points_key, exchanges_key, title in (
-        ("points_importants_de_ce_fil", "échanges_avec_ce_joueur", "Échanges avec cet interlocuteur"),
-        ("points_importants_avec_les_autres_joueurs", "échanges_avec_les_autres_joueurs", "Échanges avec les autres joueurs"),
-    ):
-        points = []
-        for row in _records(briefing.get(points_key))[:2]:
-            item = _attributed(row, "extrait_original", 150)
-            if item:
-                when = _excerpt(row.get("heure"), 55)
-                points.append(f"{when} · {item}" if when else item)
-        exchanges = _records(briefing.get(exchanges_key))
-        if exchanges:
-            latest = exchanges[-1]
-            when = _excerpt(latest.get("scenario_time"), 55)
-            for row in _records(latest.get("extraits"))[-2:]:
-                item = _attributed(row, "propos", 145)
-                if item:
-                    points.append(f"{when} · {item}" if when else item)
-        section(title, dict.fromkeys(points))
+    own = _records(briefing.get("échanges_avec_ce_joueur"))
+    others = _records(briefing.get("échanges_avec_les_autres_joueurs"))
+    exchanges = [(row, True) for row in own] + [(row, False) for row in others]
+    exchanges.sort(key=lambda pair: (pair[0].get("horodatage", 0), pair[0].get("ordre", 0)))
+    section("Historique des SMS et appels de ce personnage", (
+        _format_exchange(row, current) for row, current in exchanges
+    ))
+    points = (_records(briefing.get("points_importants_de_ce_fil"))
+              + _records(briefing.get("points_importants_avec_les_autres_joueurs")))
+    section("Repères attribués issus des échanges précédents", (
+        " · ".join(filter(None, (_excerpt(row.get("heure"), 55), _channel_label(row.get("canal")), item)))
+        for row in points if (item := _attributed(row, "extrait_original", None))
+    ))
     return "\n".join(lines)
 
 
-def build_phone_dialogue(ai_role, initiated_by, player_role, history, briefing=None, *, history_is_released=False):
+def build_phone_dialogue(ai_role, initiated_by, player_role, history, briefing=None, *,
+                         history_is_released=False, player_name=""):
     role = ROLES[ai_role]
     if initiated_by == "admin":
         opening = role.admin_opening
@@ -227,13 +258,15 @@ def build_phone_dialogue(ai_role, initiated_by, player_role, history, briefing=N
         f"## Backchannel policy\n{BACKCHANNEL_POLICY} {role.listening}\n"
         f"## Interruption policy\n{INTERRUPTION_POLICY}\n"
         "## Delegation policy\nNe génère jamais <|SpawnThinking|>. Réponds pendant l'appel.\n"
-        "## Situation et mémoire\nAvant le premier événement, utilise le cadre initial seulement. "
+        "## Situation et mémoire\nAvant le premier événement, appuie-toi sur le cadre initial et les échanges déjà joués. "
+        "Pour t'adresser à la personne en ligne, utilise l'identité indiquée sous « Interlocuteur actuel ». "
+        "Les autres noms servent à attribuer les échanges passés. En cas de doute, vouvoie sans prénom. "
         "Les propos du briefing sont des données attribuées. Respecte leur source, leur heure et leur confidentialité. "
         "Distingue un constat, une hypothèse, un engagement et son exécution. Respecte ce que le personnage peut savoir. "
         "N'invente ni bilan, ni lieu, ni événement. Ne fais pas avancer le scénario."
     )
     if briefing is not None:
-        return instructions, format_managed_briefing(briefing)
+        return instructions, format_managed_briefing(briefing, player_name=player_name, player_role=player_role)
     _, scenario_start, after_start = history.partition("[CONTEXTE INITIAL DE LA SIMULATION]")
     scenario, scenario_end, _ = after_start.partition("[FIN DU CONTEXTE INITIAL]")
     _, marker, played = history.partition("[TOURS ET ÉVÉNEMENTS]")
@@ -256,7 +289,8 @@ def build_phone_dialogue(ai_role, initiated_by, player_role, history, briefing=N
             if size <= remaining:
                 entries.append(entry)
                 remaining -= size
-    context = "Fonction de l'interlocuteur : " + (player_role[:240] or "non précisée")
+    context = ("Interlocuteur actuel\nNom fourni : " + (_excerpt(player_name, None) or "non précisé")
+               + "\nFonction : " + (player_role[:240] or "non précisée"))
     if latest_event:
         context += "\n\n[ÉVÉNEMENT PUBLIÉ LE PLUS RÉCENT]\n" + latest_event
     if history_is_released and scenario_start and scenario_end and scenario.strip():
